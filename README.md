@@ -6,7 +6,7 @@ Keeps an [Immich](https://immich.app) album filled with "on this day" photos fro
 
 ## Required API key permissions
 
-Create an API key in Immich under **Account Settings → API Keys**. Tick **exactly these 6 permissions** and nothing else:
+Create an API key in Immich under **Account Settings → API Keys**. Tick **exactly these 7 permissions** and nothing else:
 
 | Permission | Why the job needs it |
 |---|---|
@@ -15,9 +15,10 @@ Create an API key in Immich under **Account Settings → API Keys**. Tick **exac
 | `albumAsset.create` | Add photos to the album |
 | `albumAsset.delete` | Remove photos that are no longer in today's date window |
 | `timeline.read` | Find photos by date, including partner-shared photos and favourites, filtered by album or person |
+| `asset.read` | Required by Immich (v3.4) for the timeline calls above, on top of `timeline.read` |
 | `person.read` | Turn the person names in the config into ids for the include/exclude people lists |
 
-Do **not** give the key `asset.read`, any `asset.*` write permission, `album.delete` or any admin permission: the job never needs them. A key with fewer permissions than listed fails at start-up with a message naming the missing permission.
+Do **not** give the key any `asset.*` write permission (`asset.update`, `asset.delete`, `asset.upload`, ...), `album.delete` or any admin permission: the job never needs them. A key with fewer permissions than listed fails at start-up with a message naming the missing permission.
 
 The key belongs to one Immich user. The album is created in that user's account, and only that user's photos plus photos that partners share with that user (Immich partner sharing) can be picked.
 
