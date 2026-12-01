@@ -1,0 +1,14 @@
+# immich-memories-album: one block per album. See README.md.
+albums:
+  - name: Memories            # found by name among your own albums; created if missing
+    # id: 00000000-0000-0000-0000-000000000000   # or give the album id instead
+    rules:                    # several rules are merged
+      - days: 3               # today ±3 days in earlier years (0 = the exact date)
+      # - iso_week: true      # Monday-Sunday of this ISO week in earlier years
+    include_albums: []        # album names or ids; empty = whole library (+ partner shares)
+    exclude_albums: []
+    include_people: []        # person names or ids
+    exclude_people: []
+    media: [photo, video]     # or [photo] / [video]
+    per_year_cap: 25          # favourites first, then random; 0 = no cap
+    oldest_year: 0            # ignore photos dated before this year; 0 = no limit

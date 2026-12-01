@@ -2,7 +2,7 @@
 
 Keeps an [Immich](https://immich.app) album filled with "on this day" photos from earlier years, rebuilt every night. Add the album to [Immich Kiosk](https://github.com/damongolding/immich-kiosk), a photo frame or any Immich client, and you get a memories slideshow that just works.
 
-> Status: in development. This README describes the agreed design; settings may still change before the first release.
+> Status: first version, tested against Immich v3.4.2. Settings may still change before 1.0.
 
 ## Required API key permissions
 
@@ -30,11 +30,13 @@ Every night at 00:05 (local time), and once when the container starts, for each 
    - `days`: today's date ±N days (N = 0 is the exact date);
    - `iso_week`: Monday to Sunday of the current ISO week number (week 53 falls back to week 52 in years without a week 53).
    Several rules in one album are merged.
-2. Keeps only photos from the configured sources: include albums (empty = whole library), minus exclude albums, include/exclude people. Archived and locked photos are never included. Photos, videos or both.
+2. Keeps only photos from the configured sources. With no `include_albums` and no `include_people`, the source is the whole library of the key's user plus partner-shared photos; otherwise it is every photo in any of the listed albums or with any of the listed people. Photos in an `exclude_albums` album or with an `exclude_people` person are then removed. Archived, locked and trashed photos are never included. Photos, videos or both.
 3. Applies the per-year cap: favourites first, then a random fill up to the cap.
 4. Makes the album contain exactly that set: adds what is missing, removes what is no longer in the set. The album may be empty on a day with no matches.
 
-If Immich cannot be reached or answers with an error, the job retries every 10 minutes, up to 6 times, and leaves the album unchanged until a run succeeds. An album is never left half-updated.
+If Immich cannot be reached or answers with an error, the job retries every 10 minutes, up to 6 times, and leaves the album as it was until a run succeeds. An update adds the new photos before it removes the old ones, so a failure in between leaves extra photos, never a gap. A missing permission is not retried: the log names it, and only a new key fixes it.
+
+"Earlier years" and "today" use the photo's own local date (the time zone it was taken in), and `TZ` decides when today starts.
 
 ## Configuration
 
@@ -43,22 +45,28 @@ Secrets come from the environment; the album rules come from a YAML file.
 | Variable | Required | Example |
 |---|---|---|
 | `IMMICH_URL` | yes | `http://immich-server:2283` |
-| `IMMICH_API_KEY` | yes | the key created above |
+| `IMMICH_API_KEY` | yes (or `IMMICH_API_KEY_FILE`) | the key created above |
+| `IMMICH_API_KEY_FILE` | no | a file holding the key, e.g. a Docker secret |
 | `TZ` | recommended | `Europe/Stockholm` (decides when "today" starts) |
 | `CONFIG_FILE` | no | default `/config/config.yaml` |
 
+Copy [`config.example.yaml`](config.example.yaml); every key is explained there:
+
 ```yaml
+# immich-memories-album: one block per album. See README.md.
 albums:
-  - name: Memories            # created if missing
-    rules:
-      - days: 3               # today ±3 days in earlier years
-    include_albums: []        # album names or ids; empty = whole library
+  - name: Memories            # found by name among your own albums; created if missing
+    # id: 00000000-0000-0000-0000-000000000000   # or give the album id instead
+    rules:                    # several rules are merged
+      - days: 3               # today ±3 days in earlier years (0 = the exact date)
+      # - iso_week: true      # Monday-Sunday of this ISO week in earlier years
+    include_albums: []        # album names or ids; empty = whole library (+ partner shares)
     exclude_albums: []
     include_people: []        # person names or ids
     exclude_people: []
-    media: [photo, video]     # or [photo]
-    per_year_cap: 25          # 0 = no cap
-    oldest_year: 0            # ignore photos before this year (0 = no limit)
+    media: [photo, video]     # or [photo] / [video]
+    per_year_cap: 25          # favourites first, then random; 0 = no cap
+    oldest_year: 0            # ignore photos dated before this year; 0 = no limit
 ```
 
 ## Running with Docker Compose
@@ -77,6 +85,10 @@ services:
 ```
 
 Then add the album to Immich Kiosk's `albums` list, and set `memories: false` there if you only want this album's memories.
+
+## Running it once
+
+`immich-memories-album -once` runs one update and exits (exit code 1 on failure), for cron or to try a config.
 
 ## Licence
 
