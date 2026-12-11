@@ -18,7 +18,7 @@ Create an API key in Immich under **Account Settings → API Keys**. Tick **exac
 | `asset.read` | Required by Immich (v3.4) for the timeline calls above, on top of `timeline.read` |
 | `person.read` | Turn the person names in the config into ids for the include/exclude people lists |
 
-Do **not** give the key any `asset.*` write permission (`asset.update`, `asset.delete`, `asset.upload`, ...), `album.delete` or any admin permission: the job never needs them. A key with fewer permissions than listed fails at start-up with a message naming the missing permission.
+Do **not** give the key any `asset.*` write permission (`asset.update`, `asset.delete`, `asset.upload`, ...), `album.delete` or any admin permission: the job never needs them. A key with fewer permissions than listed is reported at start-up with a message naming the missing permission; in daemon mode the job then waits for the next night instead of exiting.
 
 The key belongs to one Immich user. The album is created in that user's account, and only that user's photos plus photos that partners share with that user (Immich partner sharing) can be picked.
 
@@ -26,7 +26,7 @@ The key belongs to one Immich user. The album is created in that user's account,
 
 Every night at 00:05 (local time), and once when the container starts, for each album in the config:
 
-1. Finds the photos that match the album's date rules in **earlier years** (this year is never included):
+1. Finds the photos that match the album's date rules in **earlier years** (this year is not included, except that a window crossing New Year, such as 30 December ±3 days, also takes 1–2 January of the current year as part of last year's window):
    - `days`: today's date ±N days (N = 0 is the exact date);
    - `iso_week`: Monday to Sunday of the current ISO week number (week 53 falls back to week 52 in years without a week 53).
    Several rules in one album are merged.
@@ -34,7 +34,11 @@ Every night at 00:05 (local time), and once when the container starts, for each 
 3. Applies the per-year cap: favourites first, then a random fill up to the cap.
 4. Makes the album contain exactly that set: adds what is missing, removes what is no longer in the set. The album may be empty on a day with no matches.
 
-If Immich cannot be reached or answers with an error, the job retries every 10 minutes, up to 6 times, and leaves the album as it was until a run succeeds. An update adds the new photos before it removes the old ones, so a failure in between leaves extra photos, never a gap. A missing permission is not retried: the log names it, and only a new key fixes it.
+**The job owns the album's contents.** Anything you add to it by hand is removed on the next run. To protect albums you made yourself, the job only takes over an album **by name** if it created that album (it writes a note in the album's description) or the album is empty. If you already have a non-empty album with the configured name, the job stops with an error instead: pick another name, or put that album's `id` in the config, which tells the job it may rewrite it. An `id` must be an album the key's user owns; albums shared with you are never touched.
+
+Upgrading from 0.1.0: albums created by 0.1.0 carry no description note, so a run by name stops with the error above. Put the album's `id` in the config (or add the note from the error text to its description) once.
+
+If Immich cannot be reached or answers with an error, the job retries every 10 minutes, up to 6 times, and leaves the album as it was until a run succeeds. An update adds the new photos before it removes the old ones, so a failure in between leaves extra photos, never a gap. If Immich answers but reports an empty timeline for a source (which can happen while it restarts or re-indexes), the run fails and the album is left as it was. A missing permission is not retried: the log names it, and only a new key fixes it.
 
 "Earlier years" and "today" use the photo's own local date (the time zone it was taken in), and `TZ` decides when today starts.
 

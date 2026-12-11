@@ -39,7 +39,21 @@ type Client struct {
 }
 
 func NewClient(base *url.URL, key string) *Client {
-	return &Client{base: base, key: key, http: &http.Client{Timeout: 60 * time.Second}}
+	return &Client{base: base, key: key, http: &http.Client{
+		Timeout: 60 * time.Second,
+		// Go keeps custom headers such as x-api-key on a redirect to another
+		// host (it strips only Authorization and Cookie), so a proxy that
+		// redirects to a login page would receive the key. Refuse instead.
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if req.URL.Host != via[0].URL.Host {
+				return fmt.Errorf("refusing redirect from %s to %s: the API key would go with it", via[0].URL.Host, req.URL.Host)
+			}
+			if len(via) >= 10 {
+				return fmt.Errorf("stopped after %d redirects", len(via))
+			}
+			return nil
+		},
+	}}
 }
 
 func (c *Client) do(ctx context.Context, method, path string, q url.Values, body, into any) error {
@@ -129,6 +143,13 @@ type Source struct {
 	ID    string
 }
 
+func (s Source) String() string {
+	if s.Param == "" {
+		return "the whole library"
+	}
+	return s.Param + " " + s.ID
+}
+
 func (s Source) query() url.Values {
 	q := url.Values{}
 	if s.Param == "" {
@@ -213,10 +234,16 @@ func (c *Client) bucketIDs(ctx context.Context, s Source, month string) ([]strin
 
 // AlbumRef is an album the key can see.
 type AlbumRef struct {
-	ID      string `json:"id"`
-	Name    string `json:"albumName"`
-	OwnerID string `json:"ownerId"`
+	ID          string `json:"id"`
+	Name        string `json:"albumName"`
+	OwnerID     string `json:"ownerId"`
+	Description string `json:"description"`
+	AssetCount  int    `json:"assetCount"`
 }
+
+// ManagedMarker is written into the description of every album the job
+// creates. Only albums carrying it (or empty ones) are adopted by name.
+const ManagedMarker = "Managed by immich-memories-album: its contents are replaced every night."
 
 // Albums lists the albums the key's user owns (shared=false) or that are
 // shared with it (shared=true).
@@ -228,7 +255,7 @@ func (c *Client) Albums(ctx context.Context, shared bool) ([]AlbumRef, error) {
 
 func (c *Client) CreateAlbum(ctx context.Context, name string) (AlbumRef, error) {
 	var a AlbumRef
-	return a, c.do(ctx, http.MethodPost, "/albums", nil, map[string]any{"albumName": name}, &a)
+	return a, c.do(ctx, http.MethodPost, "/albums", nil, map[string]any{"albumName": name, "description": ManagedMarker}, &a)
 }
 
 // AddToAlbum and RemoveFromAlbum send ids in chunks; Immich answers per id.

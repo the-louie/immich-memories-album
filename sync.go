@@ -57,7 +57,7 @@ func (s *Syncer) album(ctx context.Context, a AlbumConfig) error {
 	if len(include) == 0 {
 		include = []Source{{}}
 	}
-	cands, err := s.collect(ctx, include, windows)
+	cands, err := s.collect(ctx, include, windows, true)
 	if err != nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func (s *Syncer) album(ctx context.Context, a AlbumConfig) error {
 	if err != nil {
 		return err
 	}
-	excluded, err := s.collect(ctx, exclude, windows)
+	excluded, err := s.collect(ctx, exclude, windows, false)
 	if err != nil {
 		return err
 	}
@@ -160,7 +160,11 @@ func pick(as []Asset, cap int, rnd *rand.Rand) []Asset {
 
 // collect reads every source in the months the windows touch and returns
 // the assets that fall inside a window, by id.
-func (s *Syncer) collect(ctx context.Context, srcs []Source, windows []Window) (map[string]Asset, error) {
+//
+// With requireAssets, a source whose timeline is empty is an error: an
+// Immich that answers 200 with no months (during a restart or re-index)
+// would otherwise empty the album until the next run.
+func (s *Syncer) collect(ctx context.Context, srcs []Source, windows []Window, requireAssets bool) (map[string]Asset, error) {
 	need := map[string]bool{}
 	for _, w := range windows {
 		for d := (Date{w.From.Y, w.From.M, 1}); !w.To.Before(d); d = dateOf(d.t().AddDate(0, 1, 0)) {
@@ -172,6 +176,9 @@ func (s *Syncer) collect(ctx context.Context, srcs []Source, windows []Window) (
 		buckets, err := s.c.Buckets(ctx, src)
 		if err != nil {
 			return nil, err
+		}
+		if requireAssets && len(buckets) == 0 {
+			return nil, fmt.Errorf("Immich returned an empty timeline for %s; album left unchanged", src)
 		}
 		for _, b := range buckets {
 			if !need[b] {
@@ -282,22 +289,35 @@ func (s *Syncer) personID(ctx context.Context, nameOrID string) (string, error) 
 // target finds the managed album (by id, or by name among the user's own
 // albums) and creates it if a name is given and no such album exists.
 func (s *Syncer) target(ctx context.Context, a AlbumConfig) (string, error) {
-	if a.ID != "" {
-		return strings.ToLower(a.ID), nil
-	}
 	own, err := s.c.Albums(ctx, false)
 	if err != nil {
 		return "", err
 	}
-	var found []string
+	if a.ID != "" {
+		// An explicit id is the user's consent to have that album rewritten,
+		// but only an album the key's user owns.
+		for _, x := range own {
+			if strings.EqualFold(x.ID, a.ID) {
+				return x.ID, nil
+			}
+		}
+		return "", fmt.Errorf("album id %s is not an album you own; the job only rewrites your own albums", a.ID)
+	}
+	var found []AlbumRef
 	for _, x := range own {
 		if x.Name == a.Name {
-			found = append(found, x.ID)
+			found = append(found, x)
 		}
 	}
 	switch len(found) {
 	case 1:
-		return found[0], nil
+		x := found[0]
+		if strings.Contains(x.Description, ManagedMarker) || x.AssetCount == 0 {
+			return x.ID, nil
+		}
+		return "", fmt.Errorf("you already have an album named %q with %d items that this job did not create; "+
+			"the job replaces an album's whole contents, so it will not take it over by name. "+
+			"Pick another name, or put its id in the config to let the job manage it", a.Name, x.AssetCount)
 	case 0:
 		created, err := s.c.CreateAlbum(ctx, a.Name)
 		if err != nil {

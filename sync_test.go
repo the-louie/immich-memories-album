@@ -38,6 +38,7 @@ type fakeImmich struct {
 	sharedAlb   map[string]string              // id -> name (shared with the user)
 	members     map[string]map[string]struct{} // album id -> asset ids
 	people      map[string]string              // id -> name
+	desc        map[string]string              // album id -> description
 	created     int
 	failBuckets bool
 }
@@ -50,6 +51,7 @@ func newFake() *fakeImmich {
 		sharedAlb:   map[string]string{},
 		members:     map[string]map[string]struct{}{},
 		people:      map[string]string{"b0000000-0000-0000-0000-000000000001": "Alice"},
+		desc:        map[string]string{},
 	}
 }
 
@@ -135,17 +137,26 @@ func (f *fakeImmich) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if q.Get("shared") == "true" {
 			src = f.sharedAlb
 		}
-		out := []map[string]string{}
+		out := []map[string]any{}
 		for id, n := range src {
-			out = append(out, map[string]string{"id": id, "albumName": n})
+			count := len(f.members[id])
+			if f.members[id] == nil {
+				for _, a := range f.assets {
+					if contains(a.albums, id) {
+						count++
+					}
+				}
+			}
+			out = append(out, map[string]any{"id": id, "albumName": n, "description": f.desc[id], "assetCount": count})
 		}
 		_ = enc.Encode(out)
 	case key == "POST /api/albums":
-		var b struct{ AlbumName string }
+		var b struct{ AlbumName, Description string }
 		_ = json.NewDecoder(r.Body).Decode(&b)
 		f.created++
 		id := fmt.Sprintf("c0000000-0000-0000-0000-%012d", f.created)
 		f.albums[id] = b.AlbumName
+		f.desc[id] = b.Description
 		f.members[id] = map[string]struct{}{}
 		_ = enc.Encode(map[string]string{"id": id, "albumName": b.AlbumName})
 	case strings.HasSuffix(key, "/assets"):
@@ -260,6 +271,7 @@ func TestSyncReplacesStaleMembersAndKeepsCurrentOnes(t *testing.T) {
 	f := newFake()
 	f.assets = []fakeAsset{asset("keep", "2024-12-01T10:00:00.000Z"), asset("stale", "2024-06-01T10:00:00.000Z")}
 	f.albums["d0000000-0000-0000-0000-000000000001"] = "Memories"
+	f.desc["d0000000-0000-0000-0000-000000000001"] = ManagedMarker
 	f.members["d0000000-0000-0000-0000-000000000001"] = map[string]struct{}{"keep": {}, "stale": {}}
 	s := syncer(t, f, AlbumConfig{Name: "Memories", Rules: []Rule{{Days: days(3)}}})
 	if err := s.Run(context.Background()); err != nil {
@@ -348,6 +360,7 @@ func TestSyncEmptyResultEmptiesAlbum(t *testing.T) {
 	f := newFake()
 	f.assets = []fakeAsset{asset("old", "2024-06-01T10:00:00.000Z")}
 	f.albums["d0000000-0000-0000-0000-000000000001"] = "Memories"
+	f.desc["d0000000-0000-0000-0000-000000000001"] = ManagedMarker
 	f.members["d0000000-0000-0000-0000-000000000001"] = map[string]struct{}{"old": {}}
 	s := syncer(t, f, AlbumConfig{Name: "Memories", Rules: []Rule{{Days: days(0)}}})
 	if err := s.Run(context.Background()); err != nil {
@@ -373,6 +386,7 @@ func TestSyncErrorLeavesAlbumUnchanged(t *testing.T) {
 	f := newFake()
 	f.assets = []fakeAsset{asset("new", "2025-12-01T10:00:00.000Z")}
 	f.albums["d0000000-0000-0000-0000-000000000001"] = "Memories"
+	f.desc["d0000000-0000-0000-0000-000000000001"] = ManagedMarker
 	f.members["d0000000-0000-0000-0000-000000000001"] = map[string]struct{}{"old": {}}
 	f.failBuckets = true
 	s := syncer(t, f, AlbumConfig{Name: "Memories", Rules: []Rule{{Days: days(3)}}})
