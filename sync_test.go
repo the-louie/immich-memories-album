@@ -46,10 +46,10 @@ func newFake() *fakeImmich {
 	return &fakeImmich{
 		key:         "k",
 		permissions: append([]string(nil), RequiredPermissions...),
-		albums:      map[string]string{"a0000000-0000-0000-0000-000000000001": "Barnen"},
+		albums:      map[string]string{"a0000000-0000-0000-0000-000000000001": "Family"},
 		sharedAlb:   map[string]string{},
 		members:     map[string]map[string]struct{}{},
-		people:      map[string]string{"b0000000-0000-0000-0000-000000000001": "Aron"},
+		people:      map[string]string{"b0000000-0000-0000-0000-000000000001": "Alice"},
 	}
 }
 
@@ -295,16 +295,16 @@ func TestSyncSkipsArchivedTrashedAndFiltersMedia(t *testing.T) {
 
 func TestSyncIncludeAndExcludeSources(t *testing.T) {
 	f := newFake()
-	barnen := "a0000000-0000-0000-0000-000000000001"
-	aron := "b0000000-0000-0000-0000-000000000001"
+	family := "a0000000-0000-0000-0000-000000000001"
+	alice := "b0000000-0000-0000-0000-000000000001"
 	inAlbum := asset("in-album", "2025-12-01T10:00:00.000Z")
-	inAlbum.albums = []string{barnen}
-	inAlbumWithAron := asset("in-album-aron", "2025-12-01T10:00:00.000Z")
-	inAlbumWithAron.albums = []string{barnen}
-	inAlbumWithAron.people = []string{aron}
-	f.assets = []fakeAsset{inAlbum, inAlbumWithAron, asset("not-in-album", "2025-12-01T10:00:00.000Z")}
+	inAlbum.albums = []string{family}
+	inAlbumWithAlice := asset("in-album-alice", "2025-12-01T10:00:00.000Z")
+	inAlbumWithAlice.albums = []string{family}
+	inAlbumWithAlice.people = []string{alice}
+	f.assets = []fakeAsset{inAlbum, inAlbumWithAlice, asset("not-in-album", "2025-12-01T10:00:00.000Z")}
 	s := syncer(t, f, AlbumConfig{Name: "Memories", Rules: []Rule{{Days: days(3)}},
-		IncludeAlbums: []string{"Barnen"}, ExcludePeople: []string{"aron"}})
+		IncludeAlbums: []string{"Family"}, ExcludePeople: []string{"alice"}})
 	if err := s.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -386,8 +386,8 @@ func TestSyncErrorLeavesAlbumUnchanged(t *testing.T) {
 
 func TestSyncAmbiguousAlbumName(t *testing.T) {
 	f := newFake()
-	f.sharedAlb["e0000000-0000-0000-0000-000000000001"] = "Barnen"
-	s := syncer(t, f, AlbumConfig{Name: "Memories", Rules: []Rule{{Days: days(3)}}, IncludeAlbums: []string{"Barnen"}})
+	f.sharedAlb["e0000000-0000-0000-0000-000000000001"] = "Family"
+	s := syncer(t, f, AlbumConfig{Name: "Memories", Rules: []Rule{{Days: days(3)}}, IncludeAlbums: []string{"Family"}})
 	if err := s.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "use the album id") {
 		t.Fatalf("got %v", err)
 	}
@@ -396,8 +396,8 @@ func TestSyncAmbiguousAlbumName(t *testing.T) {
 func TestNextRun(t *testing.T) {
 	loc := time.FixedZone("x", 3600)
 	for now, want := range map[time.Time]time.Time{
-		time.Date(2026, 12, 1, 0, 4, 0, 0, loc):  time.Date(2026, 12, 1, 0, 5, 0, 0, loc),
-		time.Date(2026, 12, 1, 0, 5, 0, 0, loc):  time.Date(2026, 12, 2, 0, 5, 0, 0, loc),
+		time.Date(2026, 12, 1, 0, 4, 0, 0, loc):   time.Date(2026, 12, 1, 0, 5, 0, 0, loc),
+		time.Date(2026, 12, 1, 0, 5, 0, 0, loc):   time.Date(2026, 12, 2, 0, 5, 0, 0, loc),
 		time.Date(2026, 12, 31, 23, 0, 0, 0, loc): time.Date(2027, 1, 1, 0, 5, 0, 0, loc),
 	} {
 		if got := nextRun(now); !got.Equal(want) {
